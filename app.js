@@ -1,0 +1,97 @@
+import { URL_, ANON } from './config.js';
+import { createKeys, openResult } from './cripto.js';
+const db = supabase.createClient(URL_, ANON), app = document.querySelector('#app');
+const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(x => x != null && x !== false)); return e; };
+const card = (...k) => h('section', {}, ...k);
+const input = (placeholder, type='text') => h('input', { placeholder, type, ariaLabel: placeholder });
+const msg = (t, bad) => { const m = document.querySelector('#msg'); m.textContent = t; m.className = bad ? 'bad' : ''; };
+const ok = r => { if (r.error) throw r.error; return r.data; };
+const button = (text, fn, cls='') => h('button', { textContent: text, className: cls, onclick: async e => {
+  e.target.disabled = true; msg('');
+  try { await fn(); } catch (x) { msg(x.message, true); }
+  e.target.disabled = false; } });
+
+async function result(t) {
+  const d = ok(await db.rpc('open_link', { t }));
+  if (!d) return app.replaceChildren(card(h('p', { textContent: 'Este link não é válido. Peça um novo ao organizador.' })));
+  const c = card(h('h2', { textContent: `${d.name}, grupo ${d.grp}` }));
+  app.replaceChildren(c);
+  if (!d.activated) {
+    if (d.drawn) return c.append(h('p', { textContent: 'O grupo já foi sorteado.' }));
+    const a = input('Palavra secreta (mínimo 8 caracteres)', 'password'), b = input('Repita a palavra secreta', 'password');
+    c.append(h('p', { textContent: 'Crie a sua palavra secreta. Só com ela poderá ver o resultado e ninguém a pode recuperar.' }), a, b,
+      button('Activar o meu convite', async () => {
+        if (a.value.length < 8 || a.value !== b.value) throw new Error('As palavras devem ser iguais e ter pelo menos 8 caracteres.');
+        ok(await db.rpc('activate', { t, ...await createKeys(a.value) })); await result(t); }));
+  } else if (!d.drawn) {
+    c.append(h('p', { textContent: 'Convite activado. Volte a abrir este link depois do sorteio. Se não foi você que o activou, avise já o organizador.' }));
+  } else {
+    const a = input('A sua palavra secreta', 'password'), out = h('p', { className: 'reveal' });
+    c.append(h('p', { textContent: 'Chegou o momento de descobrir o teu amigo secreto!' }), a,
+      button('Descobrir', async () => {
+        let name; try { name = await openResult(a.value, d); } catch { throw new Error('Palavra secreta incorrecta.'); }
+        out.textContent = `🎁 ${name}`; a.value = ''; await db.rpc('mark_viewed', { t });
+      }), out, button('Esconder', () => { out.textContent = ''; }, 'alt'));
+  }
+}
+
+async function admin() {
+  const { data: { session } } = await db.auth.getSession();
+  if (!session) {
+    const e = input('Email', 'email'), p = input('Palavra-passe', 'password');
+    return app.replaceChildren(card(h('h2', { textContent: 'Organizador' }), e, p,
+      button('Entrar', async () => { ok(await db.auth.signInWithPassword({ email: e.value, password: p.value })); await admin(); })));
+  }
+  const [events, groups, people, draws] = await Promise.all(['events','groups','participants','draws'].map(async t =>
+    ok(await db.from(t).select().order(t === 'draws' ? 'drawn_at' : t === 'participants' ? 'name' : 'id'))));
+  const adder = (label, fn) => { const i = input(label); return h('div', { className: 'row' }, i, button('Criar', async () => { await fn(i.value.trim()); await admin(); })); };
+  app.replaceChildren(card(h('h2', { textContent: 'Eventos' }), adder('Nome do novo evento', async name => ok(await db.from('events').insert({ name })))));
+  for (const ev of events) {
+    app.append(card(h('h2', { textContent: ev.name }), adder('Novo grupo (Crianças, Jovens, Papás…)', async name => ok(await db.from('groups').insert({ event_id: ev.id, name })))));
+    for (const g of groups.filter(x => x.event_id === ev.id)) app.append(groupCard(g, people.filter(p => p.group_id === g.id), draws.some(d => d.group_id === g.id)));
+  }
+  app.append(button('Actualizar', admin, 'alt'), button('Sair', async () => { await db.auth.signOut(); await admin(); }, 'alt'));
+}
+
+function groupCard(g, list, drawn) {
+  const ready = list.length >= 2 && list.every(p => p.activated_at);
+  const c = card(h('h3', { textContent: `${g.name}: ${list.length} participante(s)${drawn ? ', sorteado' : ''}` }));
+  for (const p of list) {
+    const link = h('input', { readOnly: true, hidden: true, ariaLabel: 'Link' });
+    c.append(h('div', { className: 'person' },
+      h('b', { textContent: p.name + (p.via_guardian ? ' (via encarregado)' : '') }),
+      h('small', { textContent: `${p.whatsapp || 'sem contacto'}. ${p.viewed_at ? 'Consultou' : p.activated_at ? 'Activado' : p.sent_at ? 'Enviado' : 'Por enviar'}` }),
+      button('Copiar novo link', async () => {
+        if (p.activated_at && !drawn && !confirm('Isto anula a activação. Continuar?')) return;
+        link.value = `${location.origin}${location.pathname}#r=${ok(await db.rpc('new_link', { pid: p.id }))}`;
+        link.hidden = false; link.select();
+        await navigator.clipboard?.writeText(link.value).catch(() => {});
+        ok(await db.from('participants').update({ sent_at: new Date().toISOString() }).eq('id', p.id));
+        msg('Link criado. O link anterior deixou de funcionar.');
+      }, 'alt'),
+      !drawn && button('Editar', async () => {
+        const name = prompt('Nome', p.name); if (!name) return;
+        const whatsapp = prompt('WhatsApp', p.whatsapp || ''); if (whatsapp === null) return;
+        ok(await db.from('participants').update({ name: name.trim(), whatsapp }).eq('id', p.id)); await admin(); }, 'alt'),
+      !drawn && button('Remover', async () => { if (confirm(`Remover ${p.name}?`)) { ok(await db.from('participants').delete().eq('id', p.id)); await admin(); } }, 'alt'),
+      link));
+  }
+  if (!drawn) {
+    const n = input('Nome'), w = input('WhatsApp', 'tel'), k = h('input', { type: 'checkbox' });
+    c.append(n, w, h('label', {}, k, ' Contacto do encarregado'),
+      button('Adicionar', async () => { ok(await db.from('participants').insert({ group_id: g.id, name: n.value.trim(), whatsapp: w.value.trim(), via_guardian: k.checked })); await admin(); }),
+      h('p', { textContent: ready ? (list.length === 2 ? 'Com 2 pessoas o resultado é óbvio.' : 'Pronto para sortear.') : 'Precisa de pelo menos 2 participantes, todos activados.' }),
+      ready && button('Sortear este grupo', async () => {
+        if (!confirm('O sorteio é definitivo. Continuar?')) return;
+        const r = await db.functions.invoke('sortear', { body: { group_id: g.id } });
+        if (r.error) throw new Error((await r.error.context?.json?.().catch(() => null))?.error || r.error.message);
+        await admin(); }));
+  }
+  return c;
+}
+
+const route = () => { msg(''); const t = location.hash.match(/^#r=([0-9a-f]{64})$/)?.[1];
+  (t ? result(t) : location.hash === '#admin' ? admin() : Promise.resolve(app.replaceChildren(card(
+    h('p', { textContent: 'Abra o seu link individual para participar.' }), h('a', { href: '#admin', textContent: 'Sou o organizador' })))))
+  .catch(x => msg(x.message, true)); };
+addEventListener('hashchange', route); route();
