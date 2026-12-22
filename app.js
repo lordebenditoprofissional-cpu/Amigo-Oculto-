@@ -83,7 +83,7 @@ function groupCard(g, list, drawn) {
       h('p', { textContent: ready ? (list.length === 2 ? 'Com 2 pessoas o resultado é óbvio.' : 'Pronto para sortear.') : 'Precisa de pelo menos 2 participantes, todos activados.' }),
       ready && button('Sortear este grupo', async () => {
         if (!confirm('O sorteio é definitivo. Continuar?')) return;
-        const r = await db.functions.invoke('sortear', { body: { group_id: g.id } });
+        const r = await db.functions.invoke('hyper-service', { body: { group_id: g.id } });
         if (r.error) throw new Error((await r.error.context?.json?.().catch(() => null))?.error || r.error.message);
         await admin(); }));
   }
