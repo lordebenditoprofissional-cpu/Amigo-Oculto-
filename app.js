@@ -72,6 +72,18 @@ function groupCard(g, list, drawn) {
   const ready = list.length >= 2 && list.every(p => p.activated_at);
   const c = h('details', { open: openGroups.has(g.id), ontoggle: () => openGroups[c.open ? 'add' : 'delete'](g.id) },
     h('summary', { textContent: `${g.name}: ${list.length} participante(s)${drawn ? ', sorteado' : ''}` }));
+  const phone = w => { let n = (w || '').replace(/\D/g, '').replace(/^00/, ''); if (/^8\d{8}$/.test(n)) n = '258' + n; return n.length >= 10 ? n : null; };
+  const sendWa = async (p, makeLink) => {
+    const n = phone(p.whatsapp);
+    if (!n) throw new Error('Número em falta ou inválido. Use Editar.');
+    if (p.activated_at && !drawn && !confirm('Isto anula a activação. Continuar?')) return;
+    const win = window.open('', '_blank');
+    let url; try { url = await makeLink(); } catch (e) { win?.close(); throw e; }
+    const text = `Olá! Este é o convite de ${p.name} para o Amigo Oculto 2026. Abre o link e cria a tua palavra secreta. Guarda o link para veres o resultado depois do sorteio. Não o partilhes: ${url}`;
+    const wa = `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
+    if (win) win.location = wa; else location.href = wa;
+  };
+  const makers = new Map();
   for (const p of list) {
     const link = h('input', { readOnly: true, hidden: true, ariaLabel: 'Link' });
     const makeLink = async () => {
@@ -81,20 +93,11 @@ function groupCard(g, list, drawn) {
       msg('Link criado. O link anterior deixou de funcionar.');
       return link.value;
     };
+    makers.set(p.id, makeLink);
     c.append(h('div', { className: 'person' },
       h('b', { textContent: p.name + (p.via_guardian ? ' (via encarregado)' : '') }),
       h('small', { textContent: `${p.whatsapp || 'sem contacto'}. ${p.viewed_at ? 'Consultou' : p.activated_at ? 'Activado' : p.sent_at ? 'Enviado' : 'Por enviar'}` }),
-      button('Enviar por WhatsApp', async () => {
-        let n = (p.whatsapp || '').replace(/\D/g, '').replace(/^00/, '');
-        if (/^8\d{8}$/.test(n)) n = '258' + n;
-        if (n.length < 10) throw new Error('Número em falta ou inválido. Use Editar.');
-        if (p.activated_at && !drawn && !confirm('Isto anula a activação. Continuar?')) return;
-        const win = window.open('', '_blank');
-        let url; try { url = await makeLink(); } catch (e) { win?.close(); throw e; }
-        const text = `Olá! Este é o convite de ${p.name} para o Amigo Oculto 2026. Abre o link e cria a tua palavra secreta. Guarda o link para veres o resultado depois do sorteio. Não o partilhes: ${url}`;
-        const wa = `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
-        if (win) win.location = wa; else location.href = wa;
-      }),
+      button('Enviar por WhatsApp', () => sendWa(p, makeLink)),
       button('Copiar novo link', async () => {
         if (p.activated_at && !drawn && !confirm('Isto anula a activação. Continuar?')) return;
         await navigator.clipboard?.writeText(await makeLink()).catch(() => {});
@@ -106,7 +109,19 @@ function groupCard(g, list, drawn) {
       !drawn && button('Remover', async () => { if (confirm(`Remover ${p.name}?`)) { ok(await db.from('participants').delete().eq('id', p.id)); await admin(); } }, 'alt'),
       link));
   }
+  const queue = list.filter(p => !p.sent_at && !p.activated_at && phone(p.whatsapp));
+  if (!drawn && queue.length) c.append(button(`Enviar próximo: ${queue[0].name} (faltam ${queue.length})`, async () => {
+    await sendWa(queue[0], makers.get(queue[0].id)); await admin(); }));
   if (!drawn) {
+    const bulk = h('textarea', { rows: 5, placeholder: 'Uma pessoa por linha:\nAna, 841234567\nBeto, 861234567\nCarla, 821234567, enc', ariaLabel: 'Lista de participantes' });
+    c.append(h('p', { textContent: 'Adicionar vários (escreva enc no fim se o número for do encarregado):' }), bulk,
+      button('Adicionar lista', async () => {
+        const rows = bulk.value.split('\n').map(l => l.split(/[,;\t]/).map(x => x.trim())).filter(x => x[0])
+          .map(([name, whatsapp = '', enc = '']) => ({ group_id: g.id, name, whatsapp, via_guardian: /^enc/i.test(enc) }));
+        if (!rows.length) throw new Error('A lista está vazia.');
+        const r = await db.from('participants').insert(rows);
+        if (r.error) throw new Error(r.error.code === '23505' ? 'Há um nome repetido no grupo. Nada foi adicionado.' : r.error.message);
+        await admin(); }));
     const n = input('Nome'), w = input('WhatsApp', 'tel'), k = h('input', { type: 'checkbox' });
     c.append(n, w, h('label', {}, k, ' Contacto do encarregado'),
       button('Adicionar', async () => { ok(await db.from('participants').insert({ group_id: g.id, name: n.value.trim(), whatsapp: w.value.trim(), via_guardian: k.checked })); await admin(); }),

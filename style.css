@@ -11,3 +11,4 @@ button.alt{background:#d4a72c;color:#1c2420}button:disabled{opacity:.5}:focus-vi
 @media(prefers-reduced-motion:reduce){.reveal{animation:none}}
 summary{font-weight:700;font-size:1.15rem;cursor:pointer;padding:4px 0}
 details{border-top:2px solid #d4a72c;padding:8px 0;margin-top:8px}
+textarea{width:100%;padding:12px;font:16px system-ui,sans-serif;border:1px solid #889;border-radius:4px}
