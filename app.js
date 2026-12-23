@@ -58,7 +58,10 @@ async function admin() {
     const box = card(h('h2', { textContent: ev.name }), adder('Novo grupo (Crianças, Jovens, Papás…)', async name => ok(await db.from('groups').insert({ event_id: ev.id, name }))),
       button(off ? 'Voltar a mostrar' : 'Esconder evento', async () => {
         try { localStorage.setItem('hidden', JSON.stringify(off ? hidden.filter(x => x !== ev.id) : [...hidden, ev.id])); } catch {}
-        await admin(); }, 'alt'));
+        await admin(); }, 'alt'),
+      button('Apagar evento', async () => {
+        if (prompt(`Apaga grupos, participantes, links e resultados, sem recuperação. Escreva o nome do evento para confirmar: ${ev.name}`) !== ev.name) return;
+        ok(await db.rpc('delete_event', { eid: ev.id })); await admin(); }));
     app.append(box);
     for (const g of groups.filter(x => x.event_id === ev.id)) box.append(groupCard(g, people.filter(p => p.group_id === g.id), draws.some(d => d.group_id === g.id)));
   }
