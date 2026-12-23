@@ -79,7 +79,7 @@ function groupCard(g, list, drawn) {
     if (p.activated_at && !drawn && !confirm('Isto anula a activação. Continuar?')) return;
     const win = window.open('', '_blank');
     let url; try { url = await makeLink(); } catch (e) { win?.close(); throw e; }
-    const text = `Olá! Este é o convite de ${p.name} para o Amigo Oculto 2026. Abre o link e cria a tua palavra secreta. Guarda o link para veres o resultado depois do sorteio. Não o partilhes: ${url}`;
+    const text = `Olá! Este é o convite de ${p.name} para o Amigo Oculto. Abre o link e cria a tua palavra secreta. Guarda o link para veres o resultado depois do sorteio. Não o partilhes: ${url}`;
     const wa = `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
     if (win) win.location = wa; else location.href = wa;
   };
