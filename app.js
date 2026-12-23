@@ -46,18 +46,21 @@ async function admin() {
   const [events, groups, people, draws] = await Promise.all(['events','groups','participants','draws'].map(async t =>
     ok(await db.from(t).select().order(t === 'draws' ? 'drawn_at' : t === 'participants' ? 'name' : 'id'))));
   const adder = (label, fn) => { const i = input(label); return h('div', { className: 'row' }, i, button('Criar', async () => { await fn(i.value.trim()); await admin(); })); };
-  app.replaceChildren(card(h('h2', { textContent: 'Eventos' }), adder('Nome do novo evento', async name => ok(await db.from('events').insert({ name })))));
+  app.replaceChildren(card(h('h2', { textContent: 'Eventos' }), adder('Nome do novo evento', async name => {
+    if (events.some(e => e.name.trim().toLowerCase() === name.toLowerCase())) throw new Error('Já existe um evento com esse nome (pode estar escondido).');
+    ok(await db.from('events').insert({ name })); })));
   let hidden = []; try { hidden = JSON.parse(localStorage.getItem('hidden')) || []; } catch {}
   let all = false; try { all = sessionStorage.getItem('all') === '1'; } catch {}
   if (hidden.length) app.append(button(all ? 'Ocultar escondidos' : 'Mostrar escondidos', async () => { try { sessionStorage.setItem('all', all ? '' : '1'); } catch {} await admin(); }, 'alt'));
   for (const ev of events) {
     const off = hidden.includes(ev.id);
     if (off && !all) continue;
-    app.append(card(h('h2', { textContent: ev.name }), adder('Novo grupo (Crianças, Jovens, Papás…)', async name => ok(await db.from('groups').insert({ event_id: ev.id, name }))),
+    const box = card(h('h2', { textContent: ev.name }), adder('Novo grupo (Crianças, Jovens, Papás…)', async name => ok(await db.from('groups').insert({ event_id: ev.id, name }))),
       button(off ? 'Voltar a mostrar' : 'Esconder evento', async () => {
         try { localStorage.setItem('hidden', JSON.stringify(off ? hidden.filter(x => x !== ev.id) : [...hidden, ev.id])); } catch {}
-        await admin(); }, 'alt')));
-    for (const g of groups.filter(x => x.event_id === ev.id)) app.append(groupCard(g, people.filter(p => p.group_id === g.id), draws.some(d => d.group_id === g.id)));
+        await admin(); }, 'alt'));
+    app.append(box);
+    for (const g of groups.filter(x => x.event_id === ev.id)) box.append(groupCard(g, people.filter(p => p.group_id === g.id), draws.some(d => d.group_id === g.id)));
   }
   app.append(button('Actualizar', admin, 'alt'), button('Sair', async () => { await db.auth.signOut(); await admin(); }, 'alt'));
 }
@@ -111,7 +114,7 @@ function groupCard(g, list, drawn) {
         if (r.error) throw new Error((await r.error.context?.json?.().catch(() => null))?.error || r.error.message);
         await admin(); }));
   }
-  return card(c);
+  return c;
 }
 
 const route = () => { msg(''); const t = location.hash.match(/^#r=([0-9a-f]{64})$/)?.[1];
