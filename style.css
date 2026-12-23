@@ -9,3 +9,4 @@ button.alt{background:#d4a72c;color:#1c2420}button:disabled{opacity:.5}:focus-vi
 #msg{color:#fff;font-weight:600}#msg.bad{background:#b3202e;padding:8px}
 .reveal{font:700 2rem Georgia,serif;text-align:center;color:#b3202e;animation:p .4s}@keyframes p{from{transform:scale(.6)}}
 @media(prefers-reduced-motion:reduce){.reveal{animation:none}}
+summary{font-weight:700;font-size:1.15rem;cursor:pointer;padding:4px 0}
